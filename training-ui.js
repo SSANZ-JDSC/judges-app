@@ -620,29 +620,40 @@ function reviewHtml(rec, canComplete, printing, canEdit, editing) {
 const adminState = { people: null, waiting: null, person: null };
 const LEVEL_NAMES = { 'Nov Trainee': 'Novice Trainee', 'Int Trainee': 'Intermediate Trainee', 'Adv/Exc Trainee': 'Advanced/Excellent Trainee' };
 const levelName = (l) => LEVEL_NAMES[l] || l;
+/* v45: other sub-committee members can look at the admin page with their own Google account (view only). They get there
+ * from the #admin address, not a tile, and keep their normal judge screens. The list is in the helper (SETTINGS.VIEWERS). */
+const canViewAdmin = (me) => !!(me && (me.isAdmin || me.isViewer));
 async function renderAdmin(email) {
   const box = $('#adminBody');
   const me = cachedMe();
-  if (!me || !me.isAdmin) {
+  if (!canViewAdmin(me)) {
     // The admin sign-in page: bookmark https://tonka-ssanz.github.io/judge-log/#admin
     box.innerHTML = `<div class="card"><h2 style="margin-top:0">JDSC admin</h2>
-      <p>Sign in with the JDSC Gmail (${esc(CONFIG.jdsc)}) to see judges, trainees and training records.</p>` +
+      <p>For the Judges Development Sub-Committee: judges, trainees and training records.</p>` +
       (me && me.email ? `<p class="small muted">This browser is signed in to the Judge Log as ${esc(me.email)}.</p>` : '') +
-      `<button class="btn block" data-admin-signin>Sign in with the JDSC account</button></div>`;
-    $('[data-admin-signin]', box).addEventListener('click', (ev) => {
-      const b = ev.currentTarget; if (b.dataset.busy) return;
-      b.dataset.busy = '1'; b.disabled = true; b.textContent = 'Signing in…';
-      getToken({ chooseAccount: true, hint: CONFIG.jdsc }).then(() => { b.textContent = 'Checking your account…'; return refreshMe(); }).then((m) => {
-        if (!m.isAdmin) toast(`${m.email} isn't the JDSC account. Choose ${CONFIG.jdsc}.`, 6000);
+      `<button class="btn block" data-admin-signin="jdsc">Sign in with the JDSC account</button>
+      <button class="btn ghost block" style="margin-top:10px" data-admin-signin="own">Sign in with my own account</button>
+      <p class="small muted">Sub-committee members who don't use the JDSC account can sign in with their own Google account, to view only.</p></div>`;
+    const buttons = $$('[data-admin-signin]', box);
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      if (buttons.some((x) => x.disabled)) return;
+      const jdsc = b.dataset.adminSignin === 'jdsc', label = b.textContent;
+      buttons.forEach((x) => { x.disabled = true; }); b.textContent = 'Signing in…';
+      getToken(jdsc ? { chooseAccount: true, hint: CONFIG.jdsc } : { chooseAccount: true }).then(() => { b.textContent = 'Checking your account…'; return refreshMe(); }).then((m) => {
+        if (jdsc && !canViewAdmin(m)) toast(`${m.email} isn't the JDSC account. Choose ${CONFIG.jdsc}.`, 6000);
+        else if (!canViewAdmin(m)) toast(`${m.email} doesn't have access to this page. Please ask the JDSC.`, 6000);
         renderAdmin(email);
       }).catch((e) => {
-        delete b.dataset.busy; b.disabled = false; b.textContent = 'Sign in with the JDSC account';
+        buttons.forEach((x) => { x.disabled = false; }); b.textContent = label;
         (/^(offline|loading)$/.test(e.message) || /popup/.test(e.message) ? explainTokenError(e) : toast(e.message, 6000));
       });
-    });
+    }));
     return;
   }
-  if (!tokenReady()) { signInPrompt(box, 'Sign in again with the JDSC account to continue.', () => renderAdmin(email), CONFIG.jdsc); return; }
+  if (!tokenReady()) {
+    signInPrompt(box, me.isAdmin ? 'Sign in again with the JDSC account to continue.' : `Sign in again as ${me.email} to continue.`, () => renderAdmin(email), me.email);
+    return;
+  }
   box.innerHTML = '<p class="muted">Loading…</p>';
   try {
     if (email) {
@@ -668,7 +679,7 @@ function adminListHtml(out) {
   let only = false; try { only = localStorage.getItem('jl.adminTraineesOnly') === '1'; } catch (e) { /* storage off */ }
   const personRow = (p) => `<a class="entry linkrow" href="#admin/${encodeURIComponent(p.email)}" data-name="${esc(String(p.name).toLowerCase())}"${/trainee/i.test(p.level) ? ' data-trainee' : ''}><div class="top"><span>${esc(p.name)}</span><span>${esc(levelName(p.level))}</span></div>
     ${p.waiting ? `<div class="meta">${p.waiting} waiting for supervisor</div>` : ''}</a>`;
-  let html = `<p class="small muted">Signed in as ${esc((cachedMe() || {}).email || '')}. Changes are made in Judges and Trials (master).</p>`;
+  let html = `<p class="small muted">Signed in as ${esc((cachedMe() || {}).email || '')}${(cachedMe() || {}).isViewer ? ' (view only)' : ''}. Changes are made in Judges and Trials (master).</p>`;
   html += `<div id="adminModules"></div>`;
   if (out.waiting.length) html += `<h2>Waiting for supervisors</h2><div class="card">${out.waiting.map((r) => recordRow(r, `#review/${encodeURIComponent(r.id)}`, r.trainee)).join('')}</div>`;
   html += `<h2>Judges</h2><div class="judge-search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>` +
@@ -709,11 +720,11 @@ document.addEventListener('click', (ev) => {
   try { localStorage.setItem('jl.adminTraineesOnly', only ? '1' : '0'); } catch (e) { /* storage off */ }
 });
 /* Their Judging Record in Drive (or their folder in Judges Documents if no record is found). */
-/* Open Google files as the JDSC account, whatever the browser's default Google account is. */
+/* Open Google files as the account signed in here (JDSC, or a view-only member's own), whatever the browser's default is. */
 function asJdsc(url) {
   if (!url) return url;
   const [base, hash] = String(url).split('#');
-  return base + (base.includes('?') ? '&' : '?') + 'authuser=' + encodeURIComponent(CONFIG.jdsc) + (hash ? '#' + hash : '');
+  return base + (base.includes('?') ? '&' : '?') + 'authuser=' + encodeURIComponent((cachedMe() || {}).isViewer ? cachedMe().email : CONFIG.jdsc) + (hash ? '#' + hash : '');
 }
 function driveLinksHtml(out) {
   const open = (url, text) => `<div class="actions"><a class="btn block" target="_blank" rel="noopener" href="${esc(asJdsc(url))}">${text}</a></div>`;
