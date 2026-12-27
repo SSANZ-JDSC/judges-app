@@ -316,12 +316,12 @@ function loadGoogle() {
     gapi.load('picker', () => { pickerReady = true; });
   }).catch(() => {});
 }
-/* ---------- signing in from the iPhone home-screen icon (v46) ----------
- * On an iPhone or iPad, the home-screen app can't get an answer back from Google's sign-in window (it ends on a
- * blank page). So there, and only there, the app itself goes to Google and comes back signed in.
+/* ---------- signing in on an iPhone or iPad (v46) ----------
+ * On an iPhone or iPad, Google's sign-in window can end on a blank page and never answer the app, in Safari as well
+ * as from the home-screen icon. So there, and only there, the app itself goes to Google and comes back signed in.
  * Everywhere else still uses the sign-in window. The web address of the app must be listed in Google Cloud
  * (Google Auth Platform > Clients > Authorised redirect URIs), including the slash at the end. */
-const iconOnIphone = () => navigator.standalone === true;
+const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const appAddress = () => location.origin + location.pathname.replace(/[^/]*$/, '');
 let backFromGoogle = null;   // set when the app has just been reopened by Google
 function goToGoogle(opts) {
@@ -345,6 +345,7 @@ function goToGoogle(opts) {
       setTimeout(() => reject(new Error('notback')), 1500);
     };
     document.addEventListener('visibilitychange', seen);
+    window.addEventListener('pageshow', (ev) => { if (ev.persisted) reject(new Error('notback')); }, { once: true });   // tapped Back
     location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
   });
 }
@@ -365,7 +366,7 @@ function goToGoogle(opts) {
 /* Carry on with what the person was doing before they went to Google. */
 function carryOnAfterGoogle() {
   const b = backFromGoogle; if (!b) return;
-  if (b.problem === 'elsewhere') { toast('Google sign-in finished outside the app. Open the Judge Log from the icon on your home screen and try again. If it happens again, tell the JDSC.', 12000); return; }
+  if (b.problem === 'elsewhere') { toast('Google sign-in finished in a different place from where you started. Go back to the Judge Log where you tapped the button and try again. If it happens again, tell the JDSC.', 12000); return; }
   if (b.problem) { toast(b.problem === 'access_denied' ? 'Google sign-in was cancelled.' : `Google sign-in didn't finish (${b.problem}).`, 6000); return; }
   if (b.then === 'sync') { syncNow(); return; }
   if (b.then === 'choose') {
@@ -384,7 +385,7 @@ function carryOnAfterGoogle() {
 function getToken(opts = {}) {
   if (!opts.chooseAccount && accessToken && Date.now() < tokenExpiry) return Promise.resolve(accessToken);
   if (!navigator.onLine) return Promise.reject(new Error('offline'));
-  if (iconOnIphone()) return goToGoogle(opts);
+  if (onIphone()) return goToGoogle(opts);
   const ask = () => new Promise((resolve, reject) => {
     pendingTokenResolve = resolve; pendingTokenReject = reject;
     const s = settings();
