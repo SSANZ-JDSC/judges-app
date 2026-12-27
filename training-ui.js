@@ -362,7 +362,7 @@ function signInPrompt(box, why, after, hint) {
       // JDSC admin: we already know it's the JDSC account, so carry on straight away and refresh in the background.
       if (hint && me && me.isAdmin) { refreshMe().catch(() => {}); return after(); }
       return refreshMe().then(after);
-    }).catch((e) => { reset(); (e.message === 'offline' || e.message === 'loading' || /popup/.test(e.message) ? explainTokenError(e) : toast(e.message, 6000)); });
+    }).catch((e) => { reset(); (e.message === 'offline' || e.message === 'loading' || e.message === 'notback' || /popup/.test(e.message) ? explainTokenError(e) : toast(e.message, 6000)); });
   });
 }
 /* Shown once on the To do page right after a supervisor signs a record. */
@@ -645,7 +645,7 @@ async function renderAdmin(email) {
         renderAdmin(email);
       }).catch((e) => {
         buttons.forEach((x) => { x.disabled = false; }); b.textContent = label;
-        (/^(offline|loading)$/.test(e.message) || /popup/.test(e.message) ? explainTokenError(e) : toast(e.message, 6000));
+        (/^(offline|loading|notback)$/.test(e.message) || /popup/.test(e.message) ? explainTokenError(e) : toast(e.message, 6000));
       });
     }));
     return;

@@ -316,10 +316,75 @@ function loadGoogle() {
     gapi.load('picker', () => { pickerReady = true; });
   }).catch(() => {});
 }
+/* ---------- signing in from the iPhone home-screen icon (v46) ----------
+ * On an iPhone or iPad, the home-screen app can't get an answer back from Google's sign-in window (it ends on a
+ * blank page). So there, and only there, the app itself goes to Google and comes back signed in.
+ * Everywhere else still uses the sign-in window. The web address of the app must be listed in Google Cloud
+ * (Google Auth Platform > Clients > Authorised redirect URIs), including the slash at the end. */
+const iconOnIphone = () => navigator.standalone === true;
+const appAddress = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+let backFromGoogle = null;   // set when the app has just been reopened by Google
+function goToGoogle(opts) {
+  // Only ever from a tap, so a page that loads by itself can't send someone to Google (or round in circles).
+  const tapped = navigator.userActivation ? navigator.userActivation.isActive : !backFromGoogle;
+  if (!tapped) return Promise.reject(new Error('Sign in with Google to continue.'));
+  const s = settings(), state = 'jl' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (opts.chooseAccount) { clearToken(); signedInEmail = ''; }
+  const hint = opts.hint || (isJdscAccount() ? CONFIG.jdsc : s.email);
+  store.set('goingToGoogle', { state, at: Date.now(), hash: location.hash, then: opts.then || '' });
+  const p = new URLSearchParams({ client_id: CONFIG.clientId, redirect_uri: appAddress(), response_type: 'token', scope: CONFIG.scope, state });
+  if (hint) p.set('login_hint', hint);
+  if (opts.chooseAccount) p.set('prompt', 'select_account');
+  return new Promise((resolve, reject) => {
+    // Still here after coming back to the app: the sign-in was cancelled or finished somewhere else.
+    let left = false;
+    const seen = () => {
+      if (document.hidden) { left = true; return; }
+      if (!left) return;
+      document.removeEventListener('visibilitychange', seen);
+      setTimeout(() => reject(new Error('notback')), 1500);
+    };
+    document.addEventListener('visibilitychange', seen);
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+  });
+}
+/* Runs as the app opens: if Google has just sent the person back, keep the sign-in and tidy the address. */
+(function readGoogleAnswer() {
+  const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (!p.get('state') || !(p.get('access_token') || p.get('error'))) return;
+  const trip = store.get('goingToGoogle', null);
+  store.set('goingToGoogle', null);
+  const ours = trip && trip.state === p.get('state') && Date.now() - trip.at < 15 * 60000;
+  history.replaceState(null, '', location.pathname + (ours ? trip.hash : ''));
+  if (!ours) { backFromGoogle = { problem: 'elsewhere' }; return; }
+  if (p.get('error')) { backFromGoogle = { problem: p.get('error') }; return; }
+  keepToken(p.get('access_token'), Date.now() + ((+p.get('expires_in') || 3600) - 60) * 1000);
+  saveSettings({ consented2: true });
+  backFromGoogle = { then: trip.then };
+})();
+/* Carry on with what the person was doing before they went to Google. */
+function carryOnAfterGoogle() {
+  const b = backFromGoogle; if (!b) return;
+  if (b.problem === 'elsewhere') { toast('Google sign-in finished outside the app. Open the Judge Log from the icon on your home screen and try again. If it happens again, tell the JDSC.', 12000); return; }
+  if (b.problem) { toast(b.problem === 'access_denied' ? 'Google sign-in was cancelled.' : `Google sign-in didn't finish (${b.problem}).`, 6000); return; }
+  if (b.then === 'sync') { syncNow(); return; }
+  if (b.then === 'choose') {
+    toast('Signed in. Opening your list of files…', 4000);
+    const start = Date.now();
+    const tick = () => {
+      if (pickerReady) choosePicker();
+      else if (Date.now() - start < 10000) setTimeout(tick, 150);
+      else toast('Signed in. Tap Choose my Judging Record again.', 6000);
+    };
+    tick(); return;
+  }
+  if (CONFIG.apiUrl) refreshMe().then(route).catch((e) => toast(e.message, 6000));
+}
 /* Must be called straight from a tap, so phones allow the sign-in pop-up. */
 function getToken(opts = {}) {
   if (!opts.chooseAccount && accessToken && Date.now() < tokenExpiry) return Promise.resolve(accessToken);
   if (!navigator.onLine) return Promise.reject(new Error('offline'));
+  if (iconOnIphone()) return goToGoogle(opts);
   const ask = () => new Promise((resolve, reject) => {
     pendingTokenResolve = resolve; pendingTokenReject = reject;
     const s = settings();
@@ -345,12 +410,14 @@ function explainTokenError(e) {
   if (e.message === 'offline') toast('No signal. Your entries are safe on this phone; sync when you have signal.');
   else if (e.message === 'loading') toast('Connecting to Google… tap again in a moment.');
   else if (/popup/.test(e.message)) toast('The Google sign-in window was closed or blocked. Tap again and allow pop-ups.');
+  else if (e.message === 'notback') toast('Google sign-in didn\'t come back to the app. Tap again to retry.', 6000);
+  else if (/^Sign in with Google/.test(e.message)) toast(e.message);
   else toast('Google sign-in didn\'t finish (' + e.message + ').');
 }
 
 function choosePicker() {
   if (isJdscAccount()) { toast('The JDSC account doesn\'t have a Judging Record. Sign out of it first.', 5000); return; }
-  getToken().then((token) => {
+  getToken({ then: 'choose' }).then((token) => {
     if (!pickerReady) { toast('Connecting to Google… tap again in a moment.'); return; }
     const P = google.picker;
     const mine = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST).setQuery('Judging Record');
@@ -495,7 +562,7 @@ function syncNow() {
   const s = settings();
   if (!s.fileId && !CONFIG.apiUrl) { toast('Choose your Judging Record first.'); location.hash = 'settings'; return; }
   if (syncing) return;
-  getToken().then(async () => {
+  getToken({ then: 'sync' }).then(async () => {
     syncing = true; setSyncButtons('Syncing…');
     const notes = [];
     try {
@@ -1310,6 +1377,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('offline', renderHome);
   loadGoogle();
   route();
+  carryOnAfterGoogle();
   if ('serviceWorker' in navigator) {
     // When a new version of the app has been downloaded, switch to it: straight away if the page has only
     // just opened, otherwise offer a "Reload" so nothing being typed is interrupted.
