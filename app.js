@@ -319,14 +319,19 @@ function loadGoogle() {
 /* ---------- signing in on an iPhone or iPad (v46) ----------
  * On an iPhone or iPad, Google's sign-in window can end on a blank page and never answer the app, in Safari as well
  * as from the home-screen icon. So there, and only there, the app itself goes to Google and comes back signed in.
- * Everywhere else still uses the sign-in window. The web address of the app must be listed in Google Cloud
+ * v47: the same goes for the list of files. Google's pop-up list fails on iPhones ("The API developer key is invalid"),
+ * so there the app uses Google's full-page list (trigger_onepick), which sends back the ID of the file picked.
+ * Everywhere else still uses the sign-in window and the pop-up list. The web address of the app must be listed in Google Cloud
  * (Google Auth Platform > Clients > Authorised redirect URIs), including the slash at the end. */
-const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/* For testing: opening the app with ?iphone-test on the end makes any browser tab behave like an iPhone. */
+try { if (/[?&]iphone-test\b/.test(location.search)) sessionStorage.setItem('jl.iphoneTest', '1'); } catch (e) { /* storage off */ }
+const iphoneTest = () => { try { return sessionStorage.getItem('jl.iphoneTest') === '1'; } catch (e) { return false; } };
+const onIphone = () => iphoneTest() || /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const appAddress = () => location.origin + location.pathname.replace(/[^/]*$/, '');
 let backFromGoogle = null;   // set when the app has just been reopened by Google
 function goToGoogle(opts) {
   // Only ever from a tap, so a page that loads by itself can't send someone to Google (or round in circles).
-  const tapped = navigator.userActivation ? navigator.userActivation.isActive : !backFromGoogle;
+  const tapped = opts.carryOn || (navigator.userActivation ? navigator.userActivation.isActive : !backFromGoogle);
   if (!tapped) return Promise.reject(new Error('Sign in with Google to continue.'));
   const s = settings(), state = 'jl' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   if (opts.chooseAccount) { clearToken(); signedInEmail = ''; }
@@ -334,6 +339,10 @@ function goToGoogle(opts) {
   store.set('goingToGoogle', { state, at: Date.now(), hash: location.hash, then: opts.then || '' });
   const p = new URLSearchParams({ client_id: CONFIG.clientId, redirect_uri: appAddress(), response_type: 'token', scope: CONFIG.scope, state });
   if (hint) p.set('login_hint', hint);
+  if (opts.pick) {   // Google's full-page list of files. It only allows the one permission, and the code it sends back isn't used.
+    p.set('response_type', 'code'); p.set('scope', 'https://www.googleapis.com/auth/drive.file');
+    p.set('prompt', 'consent'); p.set('trigger_onepick', 'true'); p.set('mimetypes', 'application/vnd.google-apps.spreadsheet');
+  }
   if (opts.chooseAccount) p.set('prompt', 'select_account');
   return new Promise((resolve, reject) => {
     // Still here after coming back to the app: the sign-in was cancelled or finished somewhere else.
@@ -351,13 +360,19 @@ function goToGoogle(opts) {
 }
 /* Runs as the app opens: if Google has just sent the person back, keep the sign-in and tidy the address. */
 (function readGoogleAnswer() {
-  const p = new URLSearchParams(location.hash.replace(/^#/, ''));
-  if (!p.get('state') || !(p.get('access_token') || p.get('error'))) return;
+  let p = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (!p.get('state')) p = new URLSearchParams(location.search);   // the list of files answers after a "?"
+  if (!p.get('state') || !(p.get('access_token') || p.get('error') || p.get('code') || p.get('picked_file_ids'))) return;
   const trip = store.get('goingToGoogle', null);
   store.set('goingToGoogle', null);
   const ours = trip && trip.state === p.get('state') && Date.now() - trip.at < 15 * 60000;
   history.replaceState(null, '', location.pathname + (ours ? trip.hash : ''));
   if (!ours) { backFromGoogle = { problem: 'elsewhere' }; return; }
+  if (trip.then === 'picked') {
+    const id = (p.get('picked_file_ids') || '').split(',')[0].trim();
+    backFromGoogle = id ? { then: 'picked', id } : { problem: 'nofile' };
+    return;
+  }
   if (p.get('error')) { backFromGoogle = { problem: p.get('error') }; return; }
   keepToken(p.get('access_token'), Date.now() + ((+p.get('expires_in') || 3600) - 60) * 1000);
   saveSettings({ consented2: true });
@@ -367,18 +382,11 @@ function goToGoogle(opts) {
 function carryOnAfterGoogle() {
   const b = backFromGoogle; if (!b) return;
   if (b.problem === 'elsewhere') { toast('Google sign-in finished in a different place from where you started. Go back to the Judge Log where you tapped the button and try again. If it happens again, tell the JDSC.', 12000); return; }
+  if (b.problem === 'nofile') { toast('No file was chosen. Tap Choose my Judging Record to try again.', 6000); return; }
   if (b.problem) { toast(b.problem === 'access_denied' ? 'Google sign-in was cancelled.' : `Google sign-in didn't finish (${b.problem}).`, 6000); return; }
   if (b.then === 'sync') { syncNow(); return; }
-  if (b.then === 'choose') {
-    toast('Signed in. Opening your list of files…', 4000);
-    const start = Date.now();
-    const tick = () => {
-      if (pickerReady) choosePicker();
-      else if (Date.now() - start < 10000) setTimeout(tick, 150);
-      else toast('Signed in. Tap Choose my Judging Record again.', 6000);
-    };
-    tick(); return;
-  }
+  if (b.then === 'choose') { toast('Signed in. Opening your list of files…', 4000); choosePicker(true); return; }
+  if (b.then === 'picked') { toast('Connecting your Judging Record…', 8000); connectRecord(b.id); return; }
   if (CONFIG.apiUrl) refreshMe().then(route).catch((e) => toast(e.message, 6000));
 }
 /* Must be called straight from a tap, so phones allow the sign-in pop-up. */
@@ -416,9 +424,23 @@ function explainTokenError(e) {
   else toast('Google sign-in didn\'t finish (' + e.message + ').');
 }
 
-function choosePicker() {
+/* Check the spreadsheet that was picked is a Judging Record, then use it from now on. */
+async function connectRecord(id, name) {
+  try {
+    if (!accessToken || Date.now() >= tokenExpiry) throw new Error('Your Google sign-in ran out. Tap Choose my Judging Record again.');
+    const tabs = await checkRecord(id);
+    if (!name) name = ((await api(`${id}?fields=properties.title`)).properties || {}).title || 'Judging Record';
+    saveSettings({ fileId: id, fileName: name, tabs });
+    store.set('history', {});
+    toast('Judging Record connected.');
+    renderSettings(); renderHome();
+    if (pendingCount()) syncNow();
+  } catch (e) { toast(e.message, 8000); }
+}
+function choosePicker(carryOn) {
   if (isJdscAccount()) { toast('The JDSC account doesn\'t have a Judging Record. Sign out of it first.', 5000); return; }
   getToken({ then: 'choose' }).then((token) => {
+    if (onIphone()) return goToGoogle({ pick: true, then: 'picked', carryOn: carryOn === true });
     if (!pickerReady) { toast('Connecting to Google… tap again in a moment.'); return; }
     const P = google.picker;
     const mine = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST).setQuery('Judging Record');
@@ -431,13 +453,7 @@ function choosePicker() {
       .setCallback((data) => {
         if (data.action !== P.Action.PICKED) return;
         const doc = data.docs[0];
-        checkRecord(doc.id).then((tabs) => {
-          saveSettings({ fileId: doc.id, fileName: doc.name, tabs });
-          store.set('history', {});
-          toast('Judging Record connected.');
-          renderSettings(); renderHome();
-          if (pendingCount()) syncNow();
-        }).catch((e) => toast(e.message, 6000));
+        connectRecord(doc.id, doc.name);
       })
       .build().setVisible(true);
   }).catch(explainTokenError);
