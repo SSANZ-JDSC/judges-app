@@ -191,6 +191,24 @@ async function findJudge(s) {
   const e = await judgeCode(s.email), n = await judgeCode(s.name);
   return (e && JUDGES.find((j) => j.e === e)) || (n && JUDGES.find((j) => j.n === n)) || null;
 }
+/* The JDSC's process documents (Drive folder of the JDSC account). To update one, replace the file's contents
+ * in Drive (Manage versions), so the link stays the same. There isn't one for Excellent yet. */
+const PROCESS_DOCS = {
+  Novice: ['Process to become a Novice Judge', '1HKAZdZjr-2A3LbKDHGr3zx0JRfMSaDLf'],
+  Intermediate: ['Process to become an Intermediate Judge', '1ehv0pxjIvxCgE6N0x23NIv3kUa06hUEu'],
+  Advanced: ['Process to become an Advanced Judge', '116IczpnKV2vpVZGZ6VNTqJviJHOZHPO2'],
+};
+/* Trainees: the level they're training for. Everyone else: the next level up. */
+function processDocHtml(level, status) {
+  const l = String(level || '').trim().toLowerCase();
+  if (!l || status === 'Resigned') return '';
+  const trainee = /trainee/.test(l);
+  const at = /^nov/.test(l) ? 'Novice' : /^int/.test(l) ? 'Intermediate' : /^adv/.test(l) ? 'Advanced' : '';
+  const doc = PROCESS_DOCS[trainee ? at : { Novice: 'Intermediate', Intermediate: 'Advanced' }[at]];
+  if (!doc) return '';
+  return `<div class="who-doc"><span class="muted small">${trainee ? 'Your training process' : 'Moving up to the next level'}</span>` +
+    `<a target="_blank" rel="noopener" href="https://drive.google.com/file/d/${doc[1]}/view">${doc[0]} ↗</a></div>`;
+}
 /* Opening page: who the judge is and their current level.
  * Uses the live JDSC record for the Google account they signed in with, if we have it,
  * otherwise the judges list on the phone (matched on My details). */
@@ -217,6 +235,7 @@ async function renderWho() {
   const asAt = live ? `From the JDSC records, updated ${new Date(me.at).toLocaleDateString('en-NZ', { dateStyle: 'medium' })}`
     : j && typeof JUDGES_AS_AT !== 'undefined' ? `Judges list as at ${esc(JUDGES_AS_AT)}` : '';
   box.innerHTML = `<div class="card who"><b class="who-name">${esc(name || '')}</b>${body}` +
+    processDocHtml(level, st) +
     (asAt ? `<div class="muted tiny">${asAt}</div>` : '') + `</div>`;
 }
 

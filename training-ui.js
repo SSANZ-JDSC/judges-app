@@ -242,6 +242,10 @@ async function renderTraining() {
     : (st && st.swiApproved ? `<p class="small signoff ok" style="margin:0 0 6px">SWIs approved by the JDSC: ${esc(st.swiApproved)}</p>` : '') +
       (st && st.kinds.length === 2 ? `<p class="small muted" style="margin:0 0 6px">The JDSC has approved you for Probationary Judging or Mentoring. Choose which when you log each one.</p>` : '');
   html += legendHtml() + gridHtml(v, { stageNote: note });
+  // Development modules sit directly under the dots while any are still to do, otherwise further down.
+  const modsHtml = me && me.modulesError ? `<h2>Development modules</h2><div class="status warn"><span class="grow">Your modules couldn't be loaded: ${esc(me.modulesError)}. Tap Sync now to try again.</span></div>` : modulesHtml(me && me.modules);
+  const modsFirst = modulesToDo(me) > 0;
+  if (modsFirst) html += modsHtml;
   // v44: say plainly when the copy on this phone is old (e.g. the Google sign-in ran out overnight).
   const when = data.live ? new Date(data.at).toLocaleString('en-NZ', { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const stale = !data.live || Date.now() - (data.at || 0) > 30 * 60 * 1000;
@@ -251,7 +255,7 @@ async function renderTraining() {
       ? `<div class="status warn"><span class="grow">Last updated ${esc(when)}. Tap Sync now for the latest.</span><button class="btn small" data-sync>Sync now</button></div>`
       : `<p class="small muted">From the JDSC's records, updated ${esc(when)}. A dot fills in once your supervisor has added their comments.</p>`;
   html += `<div class="actions"><a class="btn block" href="#log/new-training">Log a training search</a><button class="btn ghost block" data-sync>Sync now</button></div>`;
-  html += me && me.modulesError ? `<h2>Development modules</h2><div class="status warn"><span class="grow">Your modules couldn't be loaded: ${esc(me.modulesError)}. Tap Sync now to try again.</span></div>` : modulesHtml(me && me.modules);
+  if (!modsFirst) html += modsHtml;
   html += `<div id="myApps"></div>`;
   html += appointmentsHtml(me);
   // The trainee's own records, newest first.
@@ -331,6 +335,9 @@ async function renderTrainingTile() {
   $('#trainingTileText').textContent = v && v.need
     ? `${v.got} of ${v.need} complete${v.waiting ? `, ${v.waiting} waiting` : ''}`
     : 'Your SWI, Probationary and Mentoring progress';
+  const n = modulesToDo(me);
+  $('#trainingTileMods').hidden = !n;
+  $('#trainingTileMods').textContent = n ? `${n} development module${n > 1 ? 's' : ''} to do` : '';
 }
 
 /* ---------- home: To do card, admin tile, quiet refresh ---------- */
@@ -803,6 +810,10 @@ function moduleRowHtml(o, admin) {
     (bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : '') +
     `<div class="row-actions"><span class="pill ${cls}">${esc(label)}</span>${btn}</div>${msg}${answers}</div>`;
 }
+/* Modules the trainee still has to do, try again or redo. */
+function modulesToDo(me) {
+  return ((me && me.modules && me.modules.list) || []).filter((o) => ['todo', 'retry', 'redo'].includes(o.state)).length;
+}
 function modulesHtml(mods, admin) {
   if (!mods || !mods.list || !mods.list.length) return '';
   const pct = Math.round(100 * mods.approved / mods.total);
@@ -811,7 +822,7 @@ function modulesHtml(mods, admin) {
     `<div class="modbar" role="img" aria-label="${pct}% approved"><i style="width:${pct}%"></i></div>` +
     mods.list.map((o) => moduleRowHtml(o, admin)).join('') + `</div>` +
     (admin ? `<p class="small muted">Approve by entering it in the master sheet, column "${esc(mods.masterColumn || 'Novice Modules')}" (e.g. "1-5", "Int & Int/Adv", "Waived").</p>`
-      : `<p class="small muted">Scores come from the module forms (sign in to Google with the email the JDSC has for you). “Approved” appears once the JDSC has recorded it.</p>`);
+      : `<p class="small muted">Scores come from the module forms. On each form, enter the email the JDSC has for you. “Approved” appears once the JDSC has recorded it.</p>`);
 }
 
 /* JDSC admin list: modules waiting for approval, and form emails that don't match anyone. */
