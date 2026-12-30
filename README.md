@@ -4,11 +4,11 @@ Phone-first web app for SSANZ judges.
 
 **Web addresses (December 2026)**
 
-- **This copy:** https://ssanz-jdsc.github.io/judges-app/ . Not in use yet: it's planned to become the live app. It is connected to the real records, so don't sign in or enter test data.
-- **The app judges use now:** https://tonka-ssanz.github.io/judge-log/ (repository tonka-ssanz/judge-log)
-- **JDSC admin page now:** https://tonka-ssanz.github.io/judge-log/#admin
+- **The live app:** https://ssanz-jdsc.github.io/judges-app/ (repository SSANZ-JDSC/judges-app). It is connected to the real records, so don't enter test data.
+- **JDSC admin page:** https://ssanz-jdsc.github.io/judges-app/#admin
+- **Old address:** https://tonka-ssanz.github.io/judge-log/ is still online at v45 until every judge there has synced and moved. Don't update it.
 
-When judges move to the new address, update this list and the addresses in `privacy.html` and `training-ui.js`.
+If the address changes, update this list and the addresses in `privacy.html` and `training-ui.js`.
 
 ## What's in it
 - `index.html`, `app.js`, `styles.css`: the app (log appointments, My record, Stewarding with Intent, Probationary coaching, settings)

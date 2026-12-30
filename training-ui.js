@@ -63,36 +63,11 @@ const KIND_CODE = { 'Stewarding with Intent': 'SWI', 'Probationary Judging': 'PJ
 const normText = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const groupOf = (kind, level) => (KIND_CODE[kind] === 'Mentoring' ? 'Mentoring|Advanced/Excellent' : `${KIND_CODE[kind]}|${level}`);
 
-/* Offline fallback: the snapshot in training.js, unlocked with the email in My details. */
-let trainingCache = { email: null, data: null };
-async function loadSnapshot() {
-  const email = normText(settings().email);
-  if (trainingCache.email === email) return trainingCache.data;
-  let data = null;
-  try {
-    if (email && typeof TRAINING !== 'undefined' && window.crypto && crypto.subtle) {
-      const enc = new TextEncoder();
-      const idBuf = await crypto.subtle.digest('SHA-256', enc.encode('ssanz-training-id|' + email));
-      const id = Array.from(new Uint8Array(idBuf)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
-      if (TRAINING[id]) {
-        const base = await crypto.subtle.importKey('raw', enc.encode(email), 'PBKDF2', false, ['deriveKey']);
-        const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('ssanz-judge-log-training'), iterations: TRAINING_ITER, hash: 'SHA-256' },
-          base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-        const raw = Uint8Array.from(atob(TRAINING[id]), (c) => c.charCodeAt(0));
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12));
-        data = JSON.parse(new TextDecoder().decode(plain));
-      }
-    }
-  } catch (e) { data = null; }
-  trainingCache = { email, data };
-  return data;
-}
-/* Live progress from the JDSC helper if we have it, otherwise the snapshot. */
+/* Progress from the JDSC helper, as last fetched on this phone (v50: the snapshot in training.js was removed). */
 async function loadTraining() {
   const me = cachedMe();
   if (me && me.progress) return Object.assign({ live: true, at: me.at }, me.progress);
-  const snap = await loadSnapshot();
-  return snap ? Object.assign({ live: false }, snap) : null;
+  return null;
 }
 
 /* Training happens in stages: SWIs first, then Probationary or Mentoring once every SWI is signed off.
@@ -221,6 +196,7 @@ async function renderTraining() {
   if (!data) {
     box.innerHTML = (!s.email && !me)
       ? `<div class="status warn"><span class="grow">Add your email under My details, then tap Sync now to see your training progress.</span><a class="btn small" href="#settings">Add</a></div>`
+      : !me ? `<div class="status warn"><span class="grow">Tap Sync now to see your training progress. You'll need signal the first time.</span></div>`
       : `<div class="status warn"><span class="grow">No training progress found for <b>${esc((me && me.email) || s.email)}</b>. Check this is the email the JDSC has for you, or ask the JDSC.</span></div>`;
     box.innerHTML += `<div class="actions"><button class="btn ghost block" data-sync>Sync now</button></div>`;
     return;
@@ -249,9 +225,7 @@ async function renderTraining() {
   // v44: say plainly when the copy on this phone is old (e.g. the Google sign-in ran out overnight).
   const when = data.live ? new Date(data.at).toLocaleString('en-NZ', { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const stale = !data.live || Date.now() - (data.at || 0) > 30 * 60 * 1000;
-  html += !data.live
-    ? `<div class="status warn"><span class="grow">From the JDSC's records as at ${esc(TRAINING_AS_AT)}. Tap Sync now for the latest.</span><button class="btn small" data-sync>Sync now</button></div>`
-    : stale
+  html += stale
       ? `<div class="status warn"><span class="grow">Last updated ${esc(when)}. Tap Sync now for the latest.</span><button class="btn small" data-sync>Sync now</button></div>`
       : `<p class="small muted">From the JDSC's records, updated ${esc(when)}. A dot fills in once your supervisor has added their comments.</p>`;
   html += `<div class="actions"><a class="btn block" href="#log/new-training">Log a training search</a><button class="btn ghost block" data-sync>Sync now</button></div>`;
@@ -634,7 +608,7 @@ async function renderAdmin(email) {
   const box = $('#adminBody');
   const me = cachedMe();
   if (!canViewAdmin(me)) {
-    // The admin sign-in page: bookmark https://tonka-ssanz.github.io/judge-log/#admin
+    // The admin sign-in page: bookmark https://ssanz-jdsc.github.io/judges-app/#admin
     box.innerHTML = `<div class="card"><h2 style="margin-top:0">JDSC admin</h2>
       <p>For the Judges Development Sub-Committee: judges, trainees and training records.</p>` +
       (me && me.email ? `<p class="small muted">This browser is signed in to the Judge Log as ${esc(me.email)}.</p>` : '') +
