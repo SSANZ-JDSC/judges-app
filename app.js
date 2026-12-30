@@ -129,7 +129,7 @@ function addVoice(root = document) {
 /* ---------- views ---------- */
 const TITLES = {
   home: 'SSANZ Judge Log', settings: 'My details', log: 'Log a search', record: 'My record', training: 'My training',
-  todo: 'To do', review: 'Training record', admin: 'JDSC admin', apply: 'Apply for training', drafts: 'Drafts',
+  todo: 'To do', review: 'Training record', admin: 'JDSC admin', apply: 'Apply for training', drafts: 'Drafts', process: 'Process document',
 };
 function route() {
   const [view, arg] = (location.hash.replace(/^#/, '') || 'home').split('/');
@@ -151,6 +151,7 @@ function route() {
   if (name === 'training') renderTraining();
   if (name === 'apply') renderApply();
   if (name === 'drafts') renderDrafts();
+  if (name === 'process') renderProcess(arg); else $('#processBody').innerHTML = '';
   if (name === 'todo') renderTodo();
   if (name === 'review') renderReview(arg);
   if (name === 'admin') renderAdmin(arg ? decodeURIComponent(arg) : '');
@@ -207,7 +208,19 @@ function processDocHtml(level, status) {
   const doc = PROCESS_DOCS[trainee ? at : { Novice: 'Intermediate', Intermediate: 'Advanced' }[at]];
   if (!doc) return '';
   return `<div class="who-doc"><span class="muted small">${trainee ? 'Your training process' : 'Moving up to the next level'}</span>` +
-    `<a target="_blank" rel="noopener" href="https://drive.google.com/file/d/${doc[1]}/view">${doc[0]} ↗</a></div>`;
+    `<a href="#process/${Object.keys(PROCESS_DOCS).find((k) => PROCESS_DOCS[k] === doc)}">${doc[0]}</a></div>`;
+}
+/* v49: shown inside the app with Drive's own web viewer. A plain link was handed to the phone's Drive app,
+ * which can ask for a separate PDF viewer to be installed before it will show a Word file. */
+function renderProcess(level) {
+  const doc = PROCESS_DOCS[level]; const box = $('#processBody');
+  if (!doc) { location.hash = 'home'; return; }
+  box.innerHTML = navigator.onLine
+    ? `<h2 class="doc-title">${doc[0]}</h2><p class="small muted">Loading from Google Drive. This can take a few seconds.</p>` +
+      `<iframe class="docframe" title="${doc[0]}" src="https://drive.google.com/file/d/${doc[1]}/preview"></iframe>`
+    : `<div class="status warn"><span class="grow">This document needs signal. Try again when you're back online.</span></div>`;
+  const f = $('iframe', box);
+  if (f) f.addEventListener('load', () => { const p = $('p', box); if (p) p.remove(); });
 }
 /* Opening page: who the judge is and their current level.
  * Uses the live JDSC record for the Google account they signed in with, if we have it,

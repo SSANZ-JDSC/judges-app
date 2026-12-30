@@ -115,6 +115,8 @@ footer.foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--l
 .who-current { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
 .who-doc { margin: 10px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .who-doc a { font-weight: 700; padding: 4px 0; }
+.doc-title { margin: 14px 0 8px; }
+.docframe { display: block; width: 100%; height: calc(100vh - 170px); height: calc(100dvh - 170px); min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius); }
 .who-current .who-level { font-size: 20px; color: var(--accent); }
 .pill { display: inline-block; font-size: 13px; padding: 2px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
 .pill.ok { background: var(--accent-soft); border-color: transparent; }
