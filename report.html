@@ -15,6 +15,8 @@
   button.tile { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); cursor: pointer; }
   .need::after { content: " *"; color: var(--muted); }
 </style>
+<script>/* v51: closed to judges who have resigned */
+try { const m = JSON.parse(localStorage.getItem('jl.me') || 'null'); if (m && m.resigned && !m.isAdmin && !m.isViewer) location.replace('./'); } catch (e) { /* storage off */ }</script>
 </head>
 <body>
 <header class="top">

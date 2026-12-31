@@ -133,17 +133,21 @@ const TITLES = {
 };
 function route() {
   const [view, arg] = (location.hash.replace(/^#/, '') || 'home').split('/');
-  const name = TITLES[view] ? view : 'home';
+  let name = TITLES[view] ? view : 'home';
+  // v51: a judge who has resigned only sees the "no longer on the panel" page (the admin page stays open to the sub-committee).
+  const gone = hasResigned();
+  if (gone && !(cachedMe().isViewer && (name === 'admin' || name === 'review'))) name = 'resigned';
   $$('[data-view]').forEach((s) => { s.hidden = s.dataset.view !== name; });
-  $('#backBtn').hidden = name === 'home';
+  $('#backBtn').hidden = name === 'home' || name === 'resigned';
   // On a judge's admin page, the top button goes back to the full judges list.
   const toList = name === 'admin' && !!arg;
   $('#backBtn').dataset.to = toList ? 'admin' : 'home';
   $('#backBtn').textContent = toList ? '‹ All judges' : '‹ Home';
   $('#backBtn').setAttribute('aria-label', toList ? 'Back to all judges' : 'Back to home');
-  $('#pageTitle').innerHTML = name === 'home'
+  $('#pageTitle').innerHTML = name === 'home' || name === 'resigned'
     ? 'SSANZ Judge Log<small>Judges Development Sub-Committee</small>' : esc(TITLES[name]);
   window.scrollTo(0, 0);
+  if (name === 'resigned') { renderResigned(); $('#processBody').innerHTML = ''; return; }
   if (name === 'home') renderHome();
   if (name === 'settings') renderSettings();
   if (name === 'log') openLogForm(arg);
@@ -155,6 +159,32 @@ function route() {
   if (name === 'todo') renderTodo();
   if (name === 'review') renderReview(arg);
   if (name === 'admin') renderAdmin(arg ? decodeURIComponent(arg) : '');
+}
+
+/* ---------- judges who have resigned (v51) ----------
+ * The JDSC shades the judge's name pink in Judges and Trials (master). The helper then turns down everything from their
+ * Google account and says so (me.resigned). Their Judging Record stays in Drive. Entries on the phone are never deleted. */
+const hasResigned = () => { const me = store.get('me', null); return !!(me && me.resigned && !me.isAdmin); };
+function renderResigned() {
+  const me = store.get('me', {}), s = settings(), n = pendingCount() + drafts().length;
+  const url = me.recordUrl || (s.fileId ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(s.fileId)}/edit` : '');
+  const first = String((me.person && me.person.name) || s.name || '').trim().split(' ')[0];
+  $('#resignedBody').innerHTML = `<div class="card who"><b class="who-name">Thank you${first ? ', ' + esc(first) : ''}</b>
+      <p>You're no longer on the SSANZ judges panel, so the Judge Log is now closed for you. Thank you for all you have done.</p>
+      <p>${url ? 'Your Judging Record is still yours to read, or download a copy of, in Google Drive.' : 'Your Judging Record is still in Google Drive. Please email the JDSC if you need the link.'}</p>
+      ${url ? `<a class="btn block" target="_blank" rel="noopener" href="${esc(url)}">Open my Judging Record</a>` : ''}</div>` +
+    (n ? `<div class="status warn"><span class="grow"><b>${n}</b> ${n === 1 ? 'search on this phone hasn\'t' : 'searches on this phone haven\'t'} been sent. ${n === 1 ? 'It\'s' : 'They\'re'} safe here. Please email the JDSC so ${n === 1 ? 'it' : 'they'} can be added to your record.</span></div>` : '') +
+    `<p class="small muted">Not right, or coming back to judging? Email <a href="mailto:${CONFIG.jdsc}">${CONFIG.jdsc}</a>. Once the JDSC has updated your status, tap Check again.</p>
+    <div class="actions"><button class="btn ghost block" id="resignedCheck">Check again</button>
+      ${me.isViewer ? '<a class="btn ghost block" href="#admin">JDSC admin (view only)</a>' : ''}
+      <button class="btn ghost block" id="resignedSignOut">Sign out of Google on this phone</button></div>
+    <p class="tiny muted">Signed in as ${esc(me.email || '')} · <a href="privacy.html">Privacy policy</a></p>`;
+  $('#resignedCheck').addEventListener('click', (ev) => {
+    const b = ev.target; b.disabled = true; b.textContent = 'Checking…';
+    refreshMe().then((now) => { if (now.resigned) { toast('The JDSC records still show you as resigned.', 5000); renderResigned(); } else { toast('Welcome back! The Judge Log is open for you again.', 5000); location.hash = 'home'; route(); } })
+      .catch((e) => { b.disabled = false; b.textContent = 'Check again'; explainTokenError(e); });
+  });
+  $('#resignedSignOut').addEventListener('click', () => { signOutGoogle(); location.hash = 'home'; route(); });
 }
 
 /* ---------- the JDSC account ----------
@@ -615,6 +645,9 @@ function syncNow() {
     syncing = true; setSyncButtons('Syncing…');
     const notes = [];
     try {
+      // v51: before anything is sent, make sure this is still a current judge. A problem checking doesn't stop the sync.
+      if (CONFIG.apiUrl) { try { await callApi('check'); } catch (e) { if (/expired/i.test(e.message)) throw e; } }
+      if (hasResigned()) { await refreshMe(); return; }
       // Photos and files first: a record waits on the phone until all of its own have uploaded.
       const up = await uploadPendingFiles();
       if (up.problem) notes.push(up.problem);
@@ -650,7 +683,9 @@ function syncNow() {
     } catch (e) {
       toast(e.message, 6000);
     } finally {
-      syncing = false; setSyncButtons(); renderHome();
+      syncing = false; setSyncButtons();
+      if (hasResigned()) { route(); return; }
+      renderHome();
       if (!$('[data-view=record]').hidden) renderRecord();
       if (!$('[data-view=training]').hidden) renderTraining();
     }

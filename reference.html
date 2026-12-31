@@ -78,6 +78,8 @@
   #lbbar { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 10px; z-index: 21; display: none; gap: 8px; }
   #lbbar button { border: 0; border-radius: 999px; width: 46px; height: 46px; font-size: 22px; background: #fff; color: #000; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 </style>
+<script>/* v51: closed to judges who have resigned */
+try { const m = JSON.parse(localStorage.getItem('jl.me') || 'null'); if (m && m.resigned && !m.isAdmin && !m.isViewer) location.replace('./'); } catch (e) { /* storage off */ }</script>
 </head>
 <body>
 <header class="top">

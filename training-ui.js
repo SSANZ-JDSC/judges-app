@@ -14,6 +14,8 @@ async function callApi(action, data = {}) {
   } catch (e) { throw new Error('Couldn\'t reach the JDSC training records. Check your signal and try again.'); }
   let out;
   try { out = await res.json(); } catch (e) { throw new Error('The JDSC training records didn\'t answer properly. Please tell the JDSC.'); }
+  // v51: the helper says this judge has resigned. Remember it, so the app stays closed without signal too.
+  if (out.resigned && !hasResigned()) { store.set('me', Object.assign({}, out, { at: Date.now() })); route(); }
   if (!out.ok) {
     if (/expired/i.test(out.error)) clearToken();
     throw new Error(out.error);
@@ -325,7 +327,7 @@ function renderHomeTodo() {
   // If we're already signed in, refresh quietly (no pop-up).
   if (CONFIG.apiUrl && tokenReady() && navigator.onLine && !refreshing && (!me || Date.now() - (me.at || 0) > 60000)) {
     refreshing = true;
-    refreshMe().then(() => { if (!$('[data-view=home]').hidden) { renderHomeTodo(); renderTrainingTile(); if (!isJdscAccount()) renderWho(); } }).catch(() => {}).finally(() => { refreshing = false; });
+    refreshMe().then(() => { if (!hasResigned() && !$('[data-view=home]').hidden) { renderHomeTodo(); renderTrainingTile(); if (!isJdscAccount()) renderWho(); } }).catch(() => {}).finally(() => { refreshing = false; });
   }
 }
 
